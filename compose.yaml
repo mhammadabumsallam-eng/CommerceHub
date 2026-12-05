@@ -1,3 +1,4 @@
+
 services:
   postgres:
     image: postgres:17
@@ -10,6 +11,11 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - commerce_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   ingestion:
     build: ./ingestion
@@ -22,7 +28,22 @@ services:
       DB_USER: ${POSTGRES_USER}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+
+  simulator:
+    build: ./source_system
+    image: commerce-simulator:v1
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: on-failure:5
 
 volumes:
   commerce_pgdata:
