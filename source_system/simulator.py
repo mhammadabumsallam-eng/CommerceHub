@@ -3,6 +3,7 @@ import random
 import logging
 import time
 import psycopg
+import uuid
 from faker import Faker
 
 fake = Faker()
@@ -242,20 +243,168 @@ def generate_order(conn):
         total_amount
     )
 
+
+def update_order_status(conn):
+
+    transitions = {
+        "pending": "confirmed",
+        "confirmed": "processing",
+        "processing": "shipped",
+        "shipped": "delivered"
+    }
+
+    with conn.transaction():
+        with conn.cursor() as cur:
+
+            cur.execute("""
+                SELECT order_id, status
+                FROM ecommerce.orders
+                WHERE status IN (
+                    'pending', 'confirmed',
+                    'processing', 'shipped'
+                )
+                ORDER BY RANDOM()
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+            """)
+
+            order = cur.fetchone()
+
+            if order is None:
+                return
+
+            order_id, previous_status = order
+
+            # 5% cancellation probability before shipping
+            if previous_status != "shipped" and random.random() < 0.05:
+                new_status = "cancelled"
+            else:
+                new_status = transitions[previous_status]
+
+            cur.execute("""
+                UPDATE ecommerce.orders
+                SET status = %s,
+                    updated_at = NOW()
+                WHERE order_id = %s
+            """, (new_status, order_id))
+
+            cur.execute("""
+                INSERT INTO ecommerce.order_status_history (
+                    order_id,
+                    previous_status,
+                    new_status
+                )
+                VALUES (%s, %s, %s)
+            """, (order_id, previous_status, new_status))
+
+    logging.info(
+        "Order %s | Status: %s -> %s",
+        order_id,
+        previous_status,
+        new_status
+    )
+
+def generate_customer(conn):
+    with conn.transaction():
+        with conn.cursor() as cur:
+
+            cur.execute("""
+                INSERT INTO ecommerce.customers (
+                    full_name,
+                    email,
+                    country
+                )
+                VALUES (%s, %s, %s)
+                RETURNING customer_id
+            """, (
+                fake.name(),
+                f"{uuid.uuid4().hex}@example.com",
+                random.choice([
+                    "Saudi Arabia",
+                    "United Arab Emirates",
+                    "Jordan",
+                    "Kuwait",
+                    "Qatar",
+                    "Bahrain",
+                    "Oman"
+                ])
+            ))
+
+            customer_id = cur.fetchone()[0]
+
+    logging.info("New customer registered | ID: %s", customer_id)
+
+def update_product_price(conn):
+    with conn.transaction():
+        with conn.cursor() as cur:
+
+            cur.execute("""
+                SELECT product_id, price
+                FROM ecommerce.products
+                WHERE is_active = TRUE
+                ORDER BY RANDOM()
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+            """)
+
+            product = cur.fetchone()
+
+            if product is None:
+                return
+
+            product_id, old_price = product
+
+            new_price = max(
+                1,
+                round(float(old_price) * random.uniform(0.9, 1.1), 2)
+            )
+
+            cur.execute("""
+                UPDATE ecommerce.products
+                SET price = %s,
+                    updated_at = NOW()
+                WHERE product_id = %s
+            """, (new_price, product_id))
+
+    logging.info(
+        "Product %s | Price: %.2f -> %.2f SAR",
+        product_id,
+        old_price,
+        new_price
+    )
+
+
+
 def main():
     logging.info("CommerceHub simulator starting.")
 
-    with get_connection() as conn:
-        seed_categories(conn)
-        seed_products(conn)
-        seed_customers(conn)
+    while True:
+        try:
+            with get_connection() as conn:
+                seed_categories(conn)
+                seed_products(conn)
+                seed_customers(conn)
 
-        logging.info("Initial seeding completed.")
-        logging.info("Starting continuous order generation.")
+                logging.info("Database connected. Simulation running.")
 
-        while True:
-            generate_order(conn)
-            time.sleep(random.randint(5, 15))
+                while True:
+                    generate_order(conn)
+
+                    for _ in range(random.randint(1, 5)):
+                        update_order_status(conn)
+
+                    if random.random() < 0.20:
+                        generate_customer(conn)
+
+                    if random.random() < 0.10:
+                        update_product_price(conn)
+
+                    time.sleep(random.randint(5, 15))
+
+        except psycopg.OperationalError as error:
+            logging.error("Database connection failure: %s", error)
+            logging.info("Retrying in 10 seconds.")
+            time.sleep(10)
 
 
 

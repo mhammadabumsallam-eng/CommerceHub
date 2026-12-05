@@ -43,6 +43,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    restart: on-failure:5
 
 volumes:
   commerce_pgdata:
