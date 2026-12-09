@@ -25,11 +25,19 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_DB}
-      DB_USER: ${POSTGRES_USER}
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_USER: ${INGESTION_DB_USER}
+      DB_PASSWORD: ${INGESTION_DB_PASSWORD}
+      S3_ENDPOINT_URL: http://rustfs:9000
+      S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      S3_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+      S3_BUCKET: commerce-raw
+      INGESTION_BATCH_SIZE: 10000
+      INGESTION_LOOKBACK_SECONDS: 60
     depends_on:
       postgres:
         condition: service_healthy
+      rustfs:
+        condition: service_started
 
   simulator:
     build: ./source_system
@@ -45,6 +53,27 @@ services:
         condition: service_healthy
     restart: on-failure:5
 
+  rustfs:
+    image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    container_name: commerce-rustfs
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - commerce_objectdata:/data
+    restart: unless-stopped
+
+
+
 volumes:
   commerce_pgdata:
+    external: true
+  commerce_objectdata:
     external: true
