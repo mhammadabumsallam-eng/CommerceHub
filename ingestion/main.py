@@ -351,7 +351,7 @@ def write_manifest(
         "files": files
     }
 
-    key = f"raw/{table_name}/{run_id}/manifest.json"
+    key = f"manifests/{table_name}/{run_id}.json"
 
     upload_json(s3, key, manifest)
 
