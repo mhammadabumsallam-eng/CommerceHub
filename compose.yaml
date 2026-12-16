@@ -70,10 +70,50 @@ services:
       - commerce_objectdata:/data
     restart: unless-stopped
 
+  warehouse:
+    image: postgres:17
+    container_name: commerce-warehouse
+    environment:
+      POSTGRES_DB: ${WAREHOUSE_DB_NAME}
+      POSTGRES_USER: ${WAREHOUSE_DB_USER}
+      POSTGRES_PASSWORD: ${WAREHOUSE_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - commerce_warehouse_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+  warehouse_loader:
+    build: ./warehouse
+    image: commerce-warehouse-loader:v1
+    container_name: commerce-warehouse-loader
+    environment:
+      WAREHOUSE_DB_HOST: warehouse
+      WAREHOUSE_DB_PORT: 5432
+      WAREHOUSE_DB_NAME: ${WAREHOUSE_DB_NAME}
+      WAREHOUSE_DB_USER: ${LOADER_DB_USER}
+      WAREHOUSE_DB_PASSWORD: ${LOADER_DB_PASSWORD}
+      S3_ENDPOINT_URL: http://rustfs:9000
+      S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      S3_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+      S3_BUCKET: commerce-raw
+      LOAD_BATCH_SIZE: 10000
+    depends_on:
+      warehouse:
+        condition: service_healthy
+      rustfs:
+        condition: service_started
+
 
 
 volumes:
   commerce_pgdata:
     external: true
   commerce_objectdata:
+    external: true
+  commerce_warehouse_data:
     external: true
